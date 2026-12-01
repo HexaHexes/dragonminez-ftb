@@ -2,9 +2,10 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'checkstyle'
-    id 'net.neoforged.moddev' version '2.0.148'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
     id 'com.github.spotbugs' version '6.5.13'
     id 'com.diffplug.spotless' version '8.10.4'
+    id 'org.spongepowered.mixin' version '0.7.38'
 }
 
 version = mod_version
@@ -12,17 +13,18 @@ group = mod_group_id
 
 base {
     // The loader-line jar name (agents/AGENTS.md): the jar is
-    // <mod_id>-<loader_id>-<mc_version>-<version>.jar, and release.yml
-    // derives the same line from gradle.properties for the release tag.
+    // <mod_id>-<loader_id>-<mc_version>-<version>.jar, and release.yml derives
+    // the same line from gradle.properties for the release tag.
     archivesName = mod_id + '-' + loader_id + '-' + minecraft_version
 }
 
 java {
-    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
 }
 
 // Game tests compile against main but are never part of it, so the jar cannot
-// ship them. Declared before neoForge because the mods block joins it.
+// ship them. Declared before the minecraft block because the runs' mods
+// configuration joins it.
 sourceSets {
     gametest {
         compileClasspath += sourceSets.main.output + configurations.compileClasspath
@@ -30,42 +32,62 @@ sourceSets {
     }
 }
 
-neoForge {
-    version = project.neo_version
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
 
     runs {
+        configureEach {
+            workingDirectory project.file('run')
+
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+
+            // Staged mods ship mixin refmaps keyed to SRG; without these the
+            // refmap resolves to SRG names in the official-mapped dev runtime
+            // and injections miss their targets (ftblibrary's
+            // ResourceLocationMixin crashed the gametest run this way).
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile',
+                    "${project.buildDir}/createSrgToMcp/output.srg"
+
+            // Staged into run/mods by prepareGametestMods; the mod id keys the
+            // run so every source set resolves against this build only.
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                    // Joined so @GameTestHolder is discovered in dev runs;
+                    // still not jarred.
+                    source sourceSets.gametest
+                }
+            }
+        }
+
         client {
-            client()
+            // Dev launch; configureEach above supplies the shared run setup.
         }
 
         server {
-            server()
-            programArgument '--nogui'
+            args '--nogui'
         }
 
-        // Headless verification: boots GameTestServer, runs every @GameTest, exits.
+        // Headless verification: boots GameTestServer, runs every @GameTest,
+        // exits. The namespace property scopes vanilla's GameTest gate to this
+        // mod so a stray test from a staged dependency cannot fail the run.
         gameTestServer {
-            type = "gameTestServer"
-            gameDirectory = project.layout.projectDirectory.dir('run')
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet sourceSets.main
-            // Joined so @GameTestHolder is discovered in dev runs; still not jarred.
-            sourceSet sourceSets.gametest
+            property 'forge.enabledGameTestNamespaces', mod_id
         }
     }
 }
 
 // Expands the ${...} placeholders in src/main/templates into the real
-// neoforge.mods.toml, so mod identity is edited in gradle.properties only.
+// mods.toml, so mod identity is edited in gradle.properties only.
 def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     def replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
-            neo_version            : neo_version,
+            forge_version          : forge_version,
+            forge_version_range    : forge_version_range,
             loader_version_range   : loader_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
@@ -81,7 +103,6 @@ def generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 }
 // Passing the provider as a source dir also wires the generation order.
 sourceSets.main.resources.srcDir generateModMetadata
-neoForge.ideSyncTask generateModMetadata
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
@@ -91,23 +112,143 @@ tasks.withType(JavaCompile).configureEach {
 // every derived repo.
 repositories {
     mavenCentral()
+    // CurseMaven - resolves mod jars by CurseForge project + file id, so a
+    // clean checkout (and CI) resolves every jar without a local folder.
+    maven {
+        name = 'CurseMaven'
+        url = 'https://cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+    // Modrinth Maven - DragonMine Z is pinned from Modrinth (the DBA pack
+    // build), same as quick-loot's DragonMine Z seam.
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+    // SpongePowered - Mixin itself (compile-time only; Forge ships it at
+    // runtime) and its annotation processor for the DMZ gate mixin.
+    maven {
+        name = 'SpongePowered'
+        url = 'https://repo.spongepowered.org/repository/maven-public/'
+        content { includeGroup 'org.spongepowered' }
+    }
+}
+
+// Runtime closure for the GameTest run: staged into run/mods by
+// prepareGametestMods, exactly like the rest of the org's mod repos.
+configurations {
+    gametestMods
 }
 
 dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // Pins live here rather than in gradle.properties: the version doctrine
+    // keeps that file for version bumps only (ci.yml), so pins ride with the
+    // dependency that needs them. File ids are the pack's installed files.
+    def ftbChunksFileId = '8216874'             // ftb-chunks-forge-2001.3.8 (project ftb-chunks)
+    def ftbTeamsFileId = '7499810'              // ftb-teams-forge-2001.3.2
+    def ftbLibraryFileId = '8226927'            // ftb-library-forge-2001.2.13 (project ftb-library-forge)
+    def architecturyFileId = '5137938'          // architectury-api (forge, 1.20.1)
+    // DragonMine Z: the mixin gate target and the party-system seam; its
+    // gametest runtime needs DMZ's three mandatory dependencies staged beside it.
+    def dragonMineZVersionId = 'GTkzwpju'       // dragonminez-1.20.1-2.2.1 (the DBA pack build)
+    def geckoLibVersionId = 'l8N3pwg6'          // geckolib-forge-1.20.1-4.8.6
+    def curiosVersionId = 'IPQlZkz1'            // curios-forge-5.14.1+1.20.1
+    def terrablenderVersionId = 'IfcgopfA'      // terrablender-forge-1.20.1-3.0.1.11
+
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // Forge ships Mixin at runtime; compile against it and run only the
+    // processor for annotation processing / refmap generation (the DMZ gate
+    // mixin is this mod's first mixin).
+    compileOnly 'org.spongepowered:mixin:0.8.5'
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+
+    // Integration targets: compile against the real APIs, never ship them.
+    // All three are mandatory in mods.toml - the mod cannot run without them -
+    // but the jar must still never embed them.
+    compileOnly fg.deobf("maven.modrinth:dragonminez:${dragonMineZVersionId}")
+    compileOnly fg.deobf("curse.maven:ftb-chunks-314906:${ftbChunksFileId}")
+    compileOnly fg.deobf("curse.maven:ftb-teams-404468:${ftbTeamsFileId}")
+    // ChunkDimPos lives in ftblibrary; FTB Teams hard-requires it too.
+    compileOnly fg.deobf("curse.maven:ftb-library-forge-404465:${ftbLibraryFileId}")
+
+    // GameTest runtime: DMZ with its three mandatory dependencies (the same
+    // staging quick-loot's DragonMine Z GameTests use), and the FTB chain -
+    // ftbchunks hard-requires architectury, ftblibrary and ftbteams, so all
+    // four stage together or the FTB mods refuse to load.
+    gametestMods fg.deobf("maven.modrinth:dragonminez:${dragonMineZVersionId}")
+    gametestMods fg.deobf("maven.modrinth:geckolib:${geckoLibVersionId}")
+    gametestMods fg.deobf("maven.modrinth:curios:${curiosVersionId}")
+    gametestMods fg.deobf("maven.modrinth:terrablender:${terrablenderVersionId}")
+    gametestMods fg.deobf("curse.maven:ftb-chunks-${314906}:${ftbChunksFileId}")
+    gametestMods fg.deobf("curse.maven:ftb-teams-404468:${ftbTeamsFileId}")
+    gametestMods fg.deobf("curse.maven:ftb-library-forge-404465:${ftbLibraryFileId}")
+    gametestMods fg.deobf("curse.maven:architectury-api-419699:${architecturyFileId}")
 }
 
 test {
     useJUnitPlatform()
 }
 
+// Mixin refmap generation and config registration: the annotation processor
+// writes the refmap, `config` feeds the config file to every dev run as a
+// launch arg (the jar manifest's MixinConfigs entry covers production
+// builds), and registering at launch is early enough - a mod-constructor
+// addConfiguration lands after Mixin has already prepared its config list.
+mixin {
+    add sourceSets.main, "dragonminez_ftb.refmap.json"
+    config "dragonminez_ftb.mixins.json"
+}
+
 // --- GameTest harness -------------------------------------------------------
+
+// Stage the gametest runtime closure into run/mods before the headless run,
+// exactly like the rest of the org's mod repos.
+tasks.register('prepareGametestMods', Sync) {
+    from configurations.gametestMods
+    into 'run/mods'
+}
+
+// Stage the structure fixtures where vanilla looks for them: the gametest
+// template fallback reads <gameDir>/gameteststructures/<name>.snbt
+// (StructureUtils), and the gametest source set's datapack roots are not
+// reliably part of the server's structure manager under ForgeGradle dev runs.
+tasks.register('prepareGametestStructures', Sync) {
+    from 'src/gametest/gameteststructures'
+    into 'run/gameteststructures'
+}
 
 // Grade the run on the log summary: the task's exit code is not a reliable
 // signal. Keep expectedTests in sync with the @GameTest methods.
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn 'prepareGametestMods'
+    dependsOn 'prepareGametestStructures'
+
+    // Keep the world, drop only party/team state: stale FTB Teams data from a
+    // prior run breaks the next run's mock joins, but the world seed (and the
+    // structure chunks vanilla force-loads) persist, so local reruns keep the
+    // same grid position instead of gambling on a new one each time. The
+    // world-scoped server config and the saved entity storage go too: a prior
+    // run can persist a toggled switch or a leftover fixture item (tests
+    // assume the defaults and clean fixtures, and CI always starts fresh).
+    doFirst {
+        delete 'run/world/ftbteams'
+        delete 'run/world/serverconfig/dragonminez_ftb-server.toml'
+        delete 'run/world/entities'
+    }
+
+    // Vanilla places test structures at a random far position and a test only
+    // starts once every structure chunk is entity-ticking; on a first run at
+    // an unlucky position that can stall forever (chunk-gated tests never
+    // reach their timeout). Fail fast instead of hanging for hours - rerun
+    // with a fresh world (delete run/world) to roll a new position.
+    timeout = java.time.Duration.ofMinutes(10)
+
     def expectedTests = 1
     doLast {
         def log = file('run/logs/latest.log')
@@ -137,6 +278,18 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     }
 }
 
+// The published jar must be the reobfuscated one consumers install, not the
+// dev jar, so the publication points at the jar task and reobfJar rewrites it
+// in place first. MixinConfigs registers the mixin config; every mixin inside
+// it uses string targets, so nothing resolves unless DragonMine Z's own
+// classes are present to transform.
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes(['MixinConfigs': 'dragonminez_ftb.mixins.json'])
+    }
+    finalizedBy 'reobfJar'
+}
+
 // --- Publishing -------------------------------------------------------------
 
 // release.yml tags, publish.yml drives this block. Keep the URL pointing at
@@ -144,7 +297,7 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
-            from components.java
+            artifact jar
             artifactId = mod_id
             pom {
                 name = mod_name
@@ -160,7 +313,7 @@ publishing {
     repositories {
         maven {
             name = 'GitHubPackages'
-            url = uri('https://maven.pkg.github.com/HexaHexes/neoforge-mod-template')
+            url = uri('https://maven.pkg.github.com/HexaHexes/dragonminez-ftb')
             credentials {
                 username = System.getenv('GITHUB_ACTOR') ?: project.findProperty('gpr.user')
                 password = System.getenv('GITHUB_TOKEN') ?: project.findProperty('gpr.key')

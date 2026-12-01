@@ -1,4 +1,4 @@
-<project name>
+DragonMine Z: FTB Support
 Copyright (c) 2026 Bitwise Madness
 
 This mod is licensed under the GNU Lesser General Public License v2.1 - see
@@ -10,4 +10,9 @@ without a right to do so.
 
 - Minecraft is a trademark of Mojang AB. This mod is not affiliated with or
   endorsed by Mojang.
-- NeoForge: https://neoforged.net/
+- Forge: https://mcforge.readthedocs.io/
+- DragonMine Z by Yuseix300 & ezShokkoh (GNU General Public License v3.0):
+  interoperated with through its public entry points and a mixin seam; this
+  mod contains no DragonMine Z code.
+- FTB Chunks and FTB Teams by the FTB Team (All Rights Reserved): consulted
+  through their public APIs; this mod contains no FTB code.
