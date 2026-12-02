@@ -4,7 +4,9 @@
   "package": "org.bitwisemadness.dragonminezftb.mixin",
   "refmap": "dragonminez_ftb.refmap.json",
   "compatibilityLevel": "JAVA_17",
-  "mixins": [],
+  "mixins": [
+    "dragonminez.KiGriefGateMixin"
+  ],
   "client": [],
   "server": [],
   "injectors": {
