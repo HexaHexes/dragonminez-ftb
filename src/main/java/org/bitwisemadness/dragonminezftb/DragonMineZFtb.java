@@ -4,7 +4,9 @@ import com.mojang.logging.LogUtils;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import org.bitwisemadness.dragonminezftb.config.PartyBridgeConfig;
 import org.bitwisemadness.dragonminezftb.config.ProtectionConfig;
+import org.bitwisemadness.dragonminezftb.party.PartyProperties;
 import org.slf4j.Logger;
 
 /**
@@ -34,6 +36,9 @@ public final class DragonMineZFtb {
      */
     public DragonMineZFtb(FMLJavaModLoadingContext context) {
         context.registerConfig(ModConfig.Type.SERVER, ProtectionConfig.SPEC);
+        context.registerConfig(ModConfig.Type.SERVER, PartyBridgeConfig.SPEC,
+                "dragonminez_ftb-party-server.toml");
+        PartyProperties.register();
         LOGGER.info("DragonMine Z: FTB Support initialized");
     }
 }

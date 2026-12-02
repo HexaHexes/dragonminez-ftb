@@ -66,10 +66,12 @@ public final class GameTestServerFixes {
         }
     }
 
-    /** Drops the live-reload watch on this mod's server config before the first test tick. */
+    /** Drops the live-reload watches on this mod's server configs before the first test tick. */
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         FileWatcher.defaultInstance().removeWatch(
                 Paths.get("./world/serverconfig/dragonminez_ftb-server.toml"));
+        FileWatcher.defaultInstance().removeWatch(
+                Paths.get("./world/serverconfig/dragonminez_ftb-party-server.toml"));
     }
 }

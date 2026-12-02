@@ -5,7 +5,8 @@
   "refmap": "dragonminez_ftb.refmap.json",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "dragonminez.KiGriefGateMixin"
+    "dragonminez.KiGriefGateMixin",
+    "dragonminez.PartySavedDataMixin"
   ],
   "client": [],
   "server": [],

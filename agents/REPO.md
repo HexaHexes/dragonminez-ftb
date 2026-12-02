@@ -17,7 +17,7 @@ Teams so membership is FTB Teams membership everywhere DMZ reads a party.
 - Required: Minecraft 1.20.1, Forge 47.x, DragonMine Z 2.2+ (`maven.modrinth:dragonminez`), FTB Chunks 2001.3+ (`curse.maven:ftb-chunks-314906`), FTB Teams 2001.3+ (`curse.maven:ftb-teams-404468`). All three are mandatory in `mods.toml` - the mod cannot run without them - but the jar never embeds them (`compileOnly` only).
 - No optional dependencies: there is no behaviour without the required set.
 
-**Test:** `./gradlew runGameTestServer` - `SmokeGameTests` + `ClaimProtectionGameTests` (12 tests). `expectedTests = 12`
+**Test:** `./gradlew runGameTestServer` - `SmokeGameTests` + `ClaimProtectionGameTests` + `PartyBridgeGameTests` (22 tests). `expectedTests = 22`
 in `build.gradle` must match the `@GameTest` count across the gametest source set.
 The run stages DMZ plus its three mandatory deps (geckolib, curios, terrablender)
 and the FTB chain (ftbchunks, ftbteams, ftblibrary, architectury) - ftbchunks
@@ -25,7 +25,7 @@ hard-requires all three FTB-side jars, so they stage together or the FTB mods
 refuse to load.
 
 **Gotchas**
-- DragonMine Z's terrain pipeline fires **no Forge event** when it swaps a block: the claim gate is a mixin into `MainGameRules$KiGriefGate.canGrief(BlockPos)` (string target, DMZ class, `required: true` - DMZ is mandatory so it is always present). Every DMZ terrain path (carve/eat/slice, sword cuts) funnels through that per-block check; quick-loot's separate `KiTerrainDestruction$Job` redirect must keep coexisting (different target, no injection conflict).
+- DragonMine Z's terrain pipeline fires **no Forge event** when it swaps a block: the claim gate is a mixin into `MainGameRules$KiGriefGate.canGrief(BlockPos)` (class-literal target, `remap = false`, DMZ class, `required: true` - DMZ is mandatory so it is always present and the annotation processor can resolve it). Every DMZ terrain path (carve/eat/slice, sword cuts) funnels through that per-block check; quick-loot's separate `KiTerrainDestruction$Job` redirect must keep coexisting (different target, no injection conflict).
 - DMZ's party system funnels through `PartySavedData` (eight instance methods) plus `PartyInstance`'s setters - the FTB Teams bridge write-throughs target exactly those, so any new DMZ storage call site needs the same treatment.
 - The production jar is SRG-reobfuscated (`reobfJar`), so mixins carry a refmap (`dragonminez_ftb.refmap.json`) and `mixin.env.remapRefMap` properties in every run - the forge-line divergence from docs/mixin-rules.md's NeoForge-scoped no-refmap rule.
 - Client-array mixins load nowhere in CI (gametests run a dedicated server): never

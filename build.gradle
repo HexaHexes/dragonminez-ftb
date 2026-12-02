@@ -176,6 +176,10 @@ dependencies {
     compileOnly fg.deobf("curse.maven:ftb-teams-404468:${ftbTeamsFileId}")
     // ChunkDimPos lives in ftblibrary; FTB Teams hard-requires it too.
     compileOnly fg.deobf("curse.maven:ftb-library-forge-404465:${ftbLibraryFileId}")
+    // TeamEvent's COLLECT_PROPERTIES is an architectury Event; the party
+    // bridge registers its team property through it, so the type must be
+    // on the compile classpath (issue #2).
+    compileOnly fg.deobf("curse.maven:architectury-api-419699:${architecturyFileId}")
 
     // GameTest runtime: DMZ with its three mandatory dependencies (the same
     // staging quick-loot's DragonMine Z GameTests use), and the FTB chain -
@@ -239,6 +243,8 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     doFirst {
         delete 'run/world/ftbteams'
         delete 'run/world/serverconfig/dragonminez_ftb-server.toml'
+        delete 'run/world/serverconfig/dragonminez_ftb-party-server.toml'
+        delete 'run/world/data/dragonminez_parties.dat'
         delete 'run/world/entities'
     }
 
@@ -249,7 +255,7 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     // with a fresh world (delete run/world) to roll a new position.
     timeout = java.time.Duration.ofMinutes(10)
 
-    def expectedTests = 12
+    def expectedTests = 22
     doLast {
         def log = file('run/logs/latest.log')
         if (!log.exists()) {
