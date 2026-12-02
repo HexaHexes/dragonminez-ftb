@@ -1,116 +1,98 @@
 # DragonMine Z: FTB Support
 
-Protects your FTB Chunks claims from DragonMine Z's ki destruction and attacks,
-and makes FTB Teams the team system behind DragonMine Z's parties.
+DragonMine Z: FTB Support ties DragonMine Z into the FTB mods your pack
+already runs. Ki blasts and sword cuts stop at claim boundaries the way
+explosions do, ki duels follow your claim's PvP rule, and DragonMine Z's
+parties become FTB Teams parties - so the team you see on FTB's screens is
+the party your quests, HUD and raids actually work with.
+
+Claims come first. Inside a claimed chunk, terrain only breaks when the
+owning team's own settings allow it: a "Ki Griefing" toggle in the FTB
+Teams team settings decides whether ki may tear up that team's claims,
+independently of FTB Chunks' explosion flag - a base that welcomes TNT can
+still forbid ki, and the reverse works too. Ki damage to players inside a
+claim follows the claim's PvP flag, and mobs can only be ki-farmed by the
+claim's own members and allies. Unclaimed land behaves exactly as if this
+mod weren't installed, and anyone holding FTB Chunks' bypass permission
+walks straight through.
+
+Parties become shared. Creating, inviting to, kicking from or leaving a
+party through DragonMine Z's own party screen writes straight through to
+FTB Teams - there is no second party system to keep in step. Quest sharing,
+the party HUD, friendly-fire rules and raid brackets all read the same FTB
+Teams membership, and parties that already existed in DragonMine Z's own
+storage are imported the first time the server starts, keeping their
+original ids so raids and tournaments still recognise them.
+
+The mod is server-authoritative: players do not need it installed to join
+or to receive any of the gameplay. A server running DragonMine Z: FTB
+Support applies claim protection, serves party membership and imports old
+parties for everyone connected, and nothing in the mod renders on a client
+or asks one to install it.
 
 ## What it does
 
-- **Claim protection.** Ki blasts and sword terrain cuts respect FTB Chunks
-  claims: inside a claimed chunk, terrain only breaks when the claim's
-  "explosions can damage terrain" flag allows it (FTB Chunks bypass holders
-  excepted), and ki damage to players and mobs inside a claim follows the
-  claim's flags. Unclaimed terrain behaves exactly as if this mod were absent.
-- **FTB Teams as the party system.** DragonMine Z's party runs on FTB Teams
-  instead of its native storage: your FTB party *is* your DMZ party, so quest
-  sharing, the party HUD, friendly fire and raid brackets follow FTB Teams
-  membership. DMZ's party UI keeps working - create, invite, kick and leave
-  write through to FTB Teams.
+- **Ki respects claims.** Terrain inside a claimed chunk breaks only while
+  the team's Ki Griefing setting allows it, for everyone including the
+  team's own members; the FTB Chunks bypass permission is the admin escape
+  hatch, and unclaimed terrain keeps DragonMine Z's own rules.
+- **Ki damage follows the claim too.** Hitting a player inside a claim
+  obeys that claim's PvP flag; mobs inside a claim can be damaged only by
+  the claim's members and their allies.
+- **One party system.** DragonMine Z's party operations write through to
+  FTB Teams, so membership, quests, the HUD, friendly fire and raid
+  brackets all see one and the same team - including parties imported from
+  DragonMine Z's previous storage, id for id.
+- **Both halves are switchable.** Server config turns claim protection and
+  the party bridge off independently, restoring DragonMine Z's shipped
+  behaviour exactly.
+
+## Settings
+
+Every value below is server config, so the person running the server owns
+them; with [Configured](https://www.curseforge.com/minecraft/mc-mods/configured)
+installed they can be edited in-game from the mod list without restarting.
+
+Claim protection lives in `dragonminez_ftb-server.toml`:
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Master switch for claim protection; off = ki behaves exactly as DragonMine Z does without this mod |
+| `protectTerrain` | `true` | Ki blasts and sword cuts follow the claim rules above |
+| `protectEntities` | `true` | Ki damage to players and mobs inside claims follows the claim rules above |
+
+The party bridge lives in `dragonminez_ftb-party-server.toml`:
+
+| Key | Default | What it does |
+|---|---|---|
+| `bridgeParties` | `true` | DragonMine Z's parties use FTB Teams as their storage; off = DragonMine Z's native party storage behaves as shipped |
+| `migrateNativeParties` | `true` | Import existing DragonMine Z parties into FTB Teams once at startup, keeping their ids; already-imported parties are skipped |
+
+## Team settings
+
+Two of this mod's toggles belong to the team, not the server, and appear
+in the FTB Teams team-settings screen next to FTB Chunks' own flags:
+
+| Setting | Default | What it does |
+|---|---|---|
+| Ki Griefing | on | Whether ki blasts may damage terrain in that team's claimed chunks - independent of the claim's explosion flag, so TNT and creeper damage keeps following that flag |
+| Party Friendly Fire | off | Whether ki and strike attacks damage members of the same DragonMine Z party |
 
 ## Dependencies
+
+The mod runs only beside its integration targets, so all of them are
+required - without DragonMine Z there is nothing to protect, and without
+FTB Chunks and FTB Teams there are no claims or teams to consult:
 
 | | Mod | Why |
 |---|---|---|
 | Required | Minecraft | 1.20.1 |
 | Required | Forge | 47.x - the loader line this mod ships on |
-| Required | DragonMine Z | 2.2+ - the mod being integrated; the ki gate mixin and party seam target it |
-| Required | FTB Chunks | 2001.3+ - claim lookup and the per-claim flags |
-| Required | FTB Teams | 2001.3+ - the underlying team system (FTB Chunks hard-requires it too) |
+| Required | [DragonMine Z](https://www.curseforge.com/minecraft/mc-mods/dragonminez) | 2.2+ - the mod being integrated |
+| Required | [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks) | 2001.3+ - claim lookup and the claim flags |
+| Required | [FTB Teams](https://www.curseforge.com/minecraft/mc-mods/ftb-teams) | 2001.3+ - the underlying team system |
 
-All three integrations are mandatory: without them there is nothing to protect
-or integrate, so the mod simply does not load (Forge reports the missing
-dependency rather than crashing the game).
-
-## In-game config editing
-
-Mods built with this template can be edited in-game with
-[Configured](https://www.curseforge.com/minecraft/mc-mods/configured) - install
-it like any other mod; it adds no code to this one. Open the mod list, select a
-mod, press Config, and change values directly: Configured writes through
-Forge's config system, so a reload applies the new values without restarting
-the game.
-
-This repo pre-wires the config-screen background in
-`src/main/templates/META-INF/mods.toml`
-(`[modproperties.${mod_id}] configuredBackground`) - point it at any texture you
-like. Note Configured only shows a menu for mods that actually register a
-config: a mod with no registered settings has nothing to show.
-
-## Using this template
-
-This repository is a **template** for new NeoForge mods in this org. To start a
-mod from it: create a new repository from this template (or copy the folder),
-then work through the **rename checklist** below. Every step is mechanical.
-
-### Rename checklist
-
-The mod's identity is deliberately concentrated so a rename touches a handful of
-known places. Search the repo for each of these before you start.
-
-1. **`gradle.properties`**: set `mod_id`, `mod_name`, `mod_version`,
-   `mod_group_id`, `mod_authors`, `mod_description`. This is the single source
-   of truth: `build.gradle` reads these, and the `mods.toml`
-   placeholders are filled from them at build time.
-2. **`settings.gradle`**: set `rootProject.name` to the same value as `mod_id`.
-3. **`build.gradle`**: `archivesName` reads `mod_id` plus the loader line
-   (`loader_id` + `minecraft_version`), giving the org-standard jar name
-   `<mod_id>-<loader>-<mc_version>-<version>.jar`. Leave it unless you want a
-   jar name that differs from that formula.
-4. **Default branch**: it must be the loader line, never `main` -
-   `neoforge-1.21.1` when the template's line is right for you, or rename it
-   to your line (`gh api -X POST repos/HexaHexes/<repo-name>/branches/<old>/rename -f
-   new_name=<loader>-<mc_version>`) before the first PR. The branch rulesets
-   track the default branch, so they follow the rename. (This repo ships
-   `forge-1.20.1` - DragonMine Z has no 1.21.1 build.)
-5. **Java package**: move `src/main/java/org/bitwisemadness/examplemod/` and
-   `src/gametest/java/org/bitwisemadness/examplemod/` to your new
-   `mod_group_id` path, and update the `package` declarations.
-6. **`ExampleMod.MOD_ID`**: set the constant to the new `mod_id`. It is the
-   value `@Mod` is annotated with, and it must match `mod_id` exactly.
-7. **Mixins config**: rename `src/main/resources/examplemod.mixins.json` to
-   `<mod_id>.mixins.json`, and set its `package` to your mixin package. On a
-   forge line the config also carries `refmap` and `JAVA_17` (the production
-   jar is SRG-reobfuscated; mixin-rules.md's no-refmap rule is NeoForge-scoped)
-   and is registered by the `mixin { }` block plus the jar manifest's
-   `MixinConfigs` entry in `build.gradle`.
-   See [`docs/mixin-rules.md`](docs/mixin-rules.md) for the mixin rules:
-   no inherited-member `@Shadow`s, and how to verify client mixins
-   (CI never loads the `client` array).
-8. **GameTest template structure**: this line's harness reads
-   `<gameDir>/gameteststructures/<name>.snbt`, staged from
-   `src/gametest/gameteststructures/` by `prepareGametestStructures`. The
-   smoke test's `@GameTest(template = "empty")` resolves it.
-9. **`agents/REPO.md`**: fill in the repo header (repo, mod id, loader line,
-   jar name), the
-   description, the dependencies, the test line and the gotchas. Do not edit
-   `agents/AGENTS.md`: it is pulled verbatim from the template repo and only
-   changes there.
-10. **Publishing block in `build.gradle`**: set the GitHub Packages URL in the
-    `publishing` block to this repository
-    (`https://maven.pkg.github.com/HexaHexes/<repo-name>`); the artifactId and the
-    pom metadata already read from `gradle.properties`.
-11. **`NOTICE`**: replace `<project name>` with the mod name and add attribution
-    for anything the mod reads through public APIs or includes. The file is
-    mandatory and must never be deleted.
-
-Search for leftovers before your first build:
-
-```
-examplemod
-Example Mod
-org.bitwisemadness.examplemod
-```
-
-All three should return nothing once the rename is complete.
+Forge reports any missing dependency cleanly instead of crashing.
 
 ## Credits
 
@@ -119,6 +101,7 @@ All three should return nothing once the rename is complete.
   by Yuseix300 & ezShokkoh, [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks)
   and [FTB Teams](https://www.curseforge.com/minecraft/mc-mods/ftb-teams) by the
   FTB Team through their public APIs.
+- This mod embeds no third-party assets, textures, models or code.
 
 ## License
 
