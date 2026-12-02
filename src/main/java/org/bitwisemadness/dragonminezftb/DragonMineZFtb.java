@@ -1,9 +1,9 @@
 package org.bitwisemadness.dragonminezftb;
 
 import com.mojang.logging.LogUtils;
-import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.bitwisemadness.dragonminezftb.config.ProtectionConfig;
 import org.slf4j.Logger;
 
@@ -25,8 +25,15 @@ public final class DragonMineZFtb {
     public static final String MOD_ID = "dragonminez_ftb";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public DragonMineZFtb() {
-        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, ProtectionConfig.SPEC);
+    /**
+     * The context is injected by FML rather than fetched through
+     * {@code ModLoadingContext.get()} - that accessor is deprecated for
+     * removal since 1.21.1 (CodeQL flags it on sight), and the injected
+     * instance reaches the very same {@code registerConfig} without it
+     * (quick-loot's pattern on this line).
+     */
+    public DragonMineZFtb(FMLJavaModLoadingContext context) {
+        context.registerConfig(ModConfig.Type.SERVER, ProtectionConfig.SPEC);
         LOGGER.info("DragonMine Z: FTB Support initialized");
     }
 }
