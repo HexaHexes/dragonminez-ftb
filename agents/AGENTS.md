@@ -193,9 +193,15 @@ below are what keep cross-line maintenance workable across all lines.
   `neoforge.mods.toml` vs `mods.toml`. Keep loader-specific code in
   identifiable classes/packages; a business-logic fix should rarely need to
   touch them.
-- **Versions are per line.** Never copy a version bump across lines; each line
-  auto-bumps on its own merges. Two lines may legitimately differ at any
-  moment - tags embed the loader line, so nothing collides.
+- **Release numbers match across lines.** Every loader line and MC version of
+  the same mod ships the same numbers: when one line releases 1.1.1, the
+  others release 1.1.1 too (ruling #126 - superseding the old "versions are
+  per line" independence; tags still embed the loader line, so nothing
+  collides). Each line still auto-bumps on its own merges, so the numbers are
+  kept in step by cutting the same channel on every line as content lands -
+  identical content must never ship as different numbers on two lines (the
+  2026-12-01 drift: the same change released as 1.1.1-alpha.01 on one line and
+  1.1.0-alpha.07 on the other).
 - **Template pulls stay template pulls.** Parity PRs go to every line
   individually and are never bundled with fix or port work.
 
