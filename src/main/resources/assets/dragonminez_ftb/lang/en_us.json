@@ -1,0 +1,7 @@
+{
+  "ftbteamsconfig.dragonminez_ftb": "DragonMine Z: FTB Support Properties",
+  "ftbteamsconfig.dragonminez_ftb.ki_grief": "Ki Griefing",
+  "ftbteamsconfig.dragonminez_ftb.ki_grief.tooltip": "Should ki blasts be able to damage terrain in this team's claimed chunks? Independent of the claim's explosion-damage flag, so TNT and creeper damage keeps following that flag.",
+  "ftbteamsconfig.dragonminez_ftb.party_pvp": "Party Friendly Fire",
+  "ftbteamsconfig.dragonminez_ftb.party_pvp.tooltip": "Whether ki and strike attacks damage members of the same DragonMine Z party."
+}

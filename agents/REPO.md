@@ -17,7 +17,7 @@ Teams so membership is FTB Teams membership everywhere DMZ reads a party.
 - Required: Minecraft 1.20.1, Forge 47.x, DragonMine Z 2.2+ (`maven.modrinth:dragonminez`), FTB Chunks 2001.3+ (`curse.maven:ftb-chunks-314906`), FTB Teams 2001.3+ (`curse.maven:ftb-teams-404468`). All three are mandatory in `mods.toml` - the mod cannot run without them - but the jar never embeds them (`compileOnly` only).
 - No optional dependencies: there is no behaviour without the required set.
 
-**Test:** `./gradlew runGameTestServer` - `SmokeGameTests` + `ClaimProtectionGameTests` + `PartyBridgeGameTests` (22 tests). `expectedTests = 22`
+**Test:** `./gradlew runGameTestServer` - `SmokeGameTests` + `ClaimProtectionGameTests` + `PartyBridgeGameTests` (23 tests). `expectedTests = 23`
 in `build.gradle` must match the `@GameTest` count across the gametest source set.
 The run stages DMZ plus its three mandatory deps (geckolib, curios, terrablender)
 and the FTB chain (ftbchunks, ftbteams, ftblibrary, architectury) - ftbchunks
