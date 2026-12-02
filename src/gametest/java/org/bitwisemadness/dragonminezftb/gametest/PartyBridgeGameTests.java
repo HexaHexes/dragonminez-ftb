@@ -1,0 +1,435 @@
+package org.bitwisemadness.dragonminezftb.gametest;
+
+import com.dragonminez.common.quest.PartyManager;
+import com.dragonminez.common.quest.QuestParty;
+import com.dragonminez.server.world.data.PartySavedData;
+import com.mojang.authlib.GameProfile;
+import dev.ftb.mods.ftbchunks.api.FTBChunksProperties;
+import dev.ftb.mods.ftbteams.api.Team;
+import dev.ftb.mods.ftbteams.data.PartyTeam;
+import dev.ftb.mods.ftbteams.data.TeamManagerImpl;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import org.bitwisemadness.dragonminezftb.DragonMineZFtb;
+import org.bitwisemadness.dragonminezftb.config.PartyBridgeConfig;
+import org.bitwisemadness.dragonminezftb.party.FtbBackedPartyData;
+import org.bitwisemadness.dragonminezftb.party.PartyBridge;
+import org.bitwisemadness.dragonminezftb.party.PartyProperties;
+
+/**
+ * GameTests for the FTB Teams party bridge (issue #2): DMZ's party
+ * surface answered from FTB Teams, the config kill switch, the custom
+ * party-PvP property, and the id-preserving native import.
+ *
+ * <p>Most tests drive DMZ's own entry points ({@code PartyManager},
+ * {@code PartySavedData.get}) rather than this mod's classes directly -
+ * the bridge's whole claim is that DMZ keeps working unchanged - while
+ * the migration test calls the import seam explicitly because the
+ * server-start event it hooks has already fired by test time.</p>
+ *
+ * <p>Players are constructed through the real {@code placeNewPlayer}
+ * join: FTB Teams only knows a player after their login flow (personal
+ * team, effective-team link), and DMZ's sync helpers send packets, which
+ * needs a connection. Tests are single synchronous server-thread bodies,
+ * so the brief config flip in the kill-switch test cannot be observed by
+ * another test.</p>
+ */
+@GameTestHolder(DragonMineZFtb.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class PartyBridgeGameTests {
+
+    private static final AtomicInteger JOIN_IDS = new AtomicInteger();
+
+    private PartyBridgeGameTests() {
+    }
+
+    // --- helpers -----------------------------------------------------------
+
+    private static void check(boolean condition, String message) {
+        if (!condition) {
+            throw new GameTestAssertException(message);
+        }
+    }
+
+    private static TeamManagerImpl teams() {
+        TeamManagerImpl manager = TeamManagerImpl.INSTANCE;
+        if (manager == null) {
+            throw new GameTestAssertException("FTB Teams is not loaded");
+        }
+        return manager;
+    }
+
+    /**
+     * A real, connected ServerPlayer through the full
+     * {@code placeNewPlayer} flow (quick-loot's proven 1.20.1 join): FTB
+     * Teams creates the personal team on that flow, and DMZ's sync
+     * helpers need the connection it leaves behind.
+     */
+    private static ServerPlayer joinedPlayer(GameTestHelper helper, String name) {
+        var server = helper.getLevel().getServer();
+        String unique = name + JOIN_IDS.incrementAndGet();
+        if (unique.length() > 16) {
+            unique = unique.substring(0, 16);
+        }
+        var profile = new GameProfile(UUID.randomUUID(), unique);
+        var player = new ServerPlayer(server, helper.getLevel(), profile);
+
+        var embedded = new EmbeddedChannel();
+        embedded.pipeline().addFirst(new ChannelInboundHandlerAdapter());
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        try {
+            connection.channelActive(embedded.pipeline().firstContext());
+        } catch (Exception ignored) {
+            // Best effort - the recovery below covers a partial join.
+        }
+
+        try {
+            server.getPlayerList().placeNewPlayer(connection, player);
+        } catch (RuntimeException joinNoise) {
+            for (var placed : server.getPlayerList().getPlayers()) {
+                if (placed.getUUID().equals(profile.getId())) {
+                    return placed;
+                }
+            }
+            throw new GameTestAssertException("placeNewPlayer failed before placement: " + joinNoise);
+        }
+        return player;
+    }
+
+    private static void positionAtStructureOrigin(GameTestHelper helper, ServerPlayer player) {
+        var abs = helper.absolutePos(BlockPos.ZERO);
+        player.setPos(abs.getX() + 0.5, abs.getY(), abs.getZ() + 0.5);
+    }
+
+    private static PartySavedData storage(GameTestHelper helper) {
+        return PartySavedData.get(helper.getLevel().getServer());
+    }
+
+    private static void disbandIfPresent(UUID partyId) {
+        TeamManagerImpl manager = TeamManagerImpl.INSTANCE;
+        if (manager != null && manager.getTeamMap().containsKey(partyId)) {
+            storageLike().removeParty(partyId);
+        }
+    }
+
+    private static PartySavedData storageLike() {
+        // Only used for cleanup; the bridge must be on for this to reach FTB.
+        return PartyBridge.facadeFor(TeamManagerImpl.INSTANCE.getServer());
+    }
+
+    // --- kill switch -------------------------------------------------------
+
+    /** With the bridge off, DMZ's native storage behaves exactly as shipped. */
+    @GameTest(template = "empty")
+    public static void bridgeOffBehavesNatively(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        boolean wasEnabled = PartyBridgeConfig.BRIDGE_PARTIES.get();
+        try {
+            PartyBridgeConfig.BRIDGE_PARTIES.set(false);
+            PartySavedData nativeData = PartySavedData.get(server);
+            check(!(nativeData instanceof FtbBackedPartyData),
+                    "kill switch off must serve native storage, not the facade");
+
+            UUID owner = UUID.randomUUID();
+            PartySavedData.PartyInstance created = nativeData.createParty(owner);
+            check(nativeData.getPartyOf(owner) != null
+                            && created.getPartyId().equals(nativeData.getPartyOf(owner).getPartyId()),
+                    "native create must register the owner's party");
+            check(nativeData.getParty(created.getPartyId()) != null,
+                    "native getParty must find the created party");
+            check(teams().getTeamByID(created.getPartyId()).isEmpty(),
+                    "the native party id must not exist in FTB Teams while the bridge is off");
+
+            nativeData.removeParty(created.getPartyId());
+            check(nativeData.getParty(created.getPartyId()) == null,
+                    "native removeParty must drop the party");
+        } finally {
+            PartyBridgeConfig.BRIDGE_PARTIES.set(wasEnabled);
+        }
+        helper.succeed();
+    }
+
+    // --- reads -------------------------------------------------------------
+
+    /**
+     * A party existing only in FTB Teams answers DMZ's own queries:
+     * membership, member lists, same-party checks - and the bridge is
+     * confirmed to be the storage DMZ reads.
+     */
+    @GameTest(template = "empty")
+    public static void membershipReadsThroughBridge(GameTestHelper helper) {
+        check(storage(helper) instanceof FtbBackedPartyData,
+                "bridge on must serve the FTB-backed facade");
+
+        ServerPlayer owner = joinedPlayer(helper, "mbr-owner");
+        ServerPlayer member = joinedPlayer(helper, "mbr-mate");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+
+        storage(helper).addPlayerToParty(partyId, member.getUUID());
+
+        check(PartyManager.isInParty(member), "DMZ must see the joined member as in the party");
+        check(PartyManager.getPartyMemberIds(owner).contains(member.getUUID()),
+                "DMZ's member list must contain the joined member");
+        check(PartyManager.areInSameParty(owner, member),
+                "DMZ must consider both players in the same party");
+
+        Team ftbTeam = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("FTB Teams must hold the created party"));
+        check(ftbTeam.getMembers().contains(owner.getUUID())
+                        && ftbTeam.getMembers().contains(member.getUUID()),
+                "FTB Teams must hold both members");
+        check(teams().getTeamForPlayerID(member.getUUID()).map(t -> t.getId().equals(partyId)).orElse(false),
+                "the member's FTB effective team must link to the party (claim sharing depends on it)");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /** A personal (solo) FTB team is not a party: DMZ must report no party. */
+    @GameTest(template = "empty")
+    public static void personalTeamIsNoParty(GameTestHelper helper) {
+        ServerPlayer loner = joinedPlayer(helper, "solo");
+        check(teams().getPersonalTeamForPlayerID(loner.getUUID()) != null,
+                "the join flow must have created the player's personal FTB team");
+        check(!PartyManager.isInParty(loner),
+                "a personal team must not read as a DMZ party");
+        check(storage(helper).getPartyOf(loner.getUUID()) == null,
+                "getPartyOf must answer null for a player with only a personal team");
+        helper.succeed();
+    }
+
+    // --- writes ------------------------------------------------------------
+
+    /** DMZ's create path yields a real FTB party with the player as owner, idempotently. */
+    @GameTest(template = "empty")
+    public static void createPartyWritesThroughToFtb(GameTestHelper helper) {
+        ServerPlayer founder = joinedPlayer(helper, "founder");
+        UUID partyId = PartyManager.getOrCreateParty(founder);
+
+        Team ftbTeam = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("create must yield an FTB party team"));
+        check(ftbTeam.isPartyTeam(), "the created team must be party-typed");
+        check(founder.getUUID().equals(ftbTeam.getOwner()),
+                "the founder must own the FTB party");
+        check(ftbTeam.getMembers().size() == 1 && ftbTeam.getMembers().contains(founder.getUUID()),
+                "the founder must be the party's only member (no phantom nil rank from the "
+                        + "first ownership transfer)");
+        check(partyId.equals(PartyManager.getOrCreateParty(founder)),
+                "getOrCreateParty must be idempotent for an existing member");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /** Join and leave write through to FTB membership and the effective-team link. */
+    @GameTest(template = "empty")
+    public static void joinAndLeaveWriteThrough(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "jl-owner");
+        ServerPlayer joiner = joinedPlayer(helper, "jl-joiner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+
+        storage(helper).addPlayerToParty(partyId, joiner.getUUID());
+        Team joined = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must survive the join"));
+        check(joined.getMembers().contains(joiner.getUUID()),
+                "join must land in FTB's rank map");
+        check(teams().getTeamForPlayerID(joiner.getUUID()).map(t -> t.getId().equals(partyId)).orElse(false),
+                "join must link the joiner's effective team to the party");
+
+        storage(helper).removePlayer(joiner.getUUID());
+        Team afterLeave = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must survive one member leaving"));
+        check(!afterLeave.getMembers().contains(joiner.getUUID()),
+                "leave must remove the member from FTB");
+        boolean stillLinked = teams().getTeamForPlayerID(joiner.getUUID())
+                .map(t -> t.getId().equals(partyId)).orElse(false);
+        check(!stillLinked, "leave must reset the leaver's effective-team link");
+        check(!PartyManager.isInParty(joiner), "DMZ must stop seeing the leaver as in the party");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /** DMZ's kick path removes the target from the FTB team. */
+    @GameTest(template = "empty")
+    public static void kickRemovesFromFtbTeam(GameTestHelper helper) {
+        ServerPlayer leader = joinedPlayer(helper, "kick-lead");
+        ServerPlayer target = joinedPlayer(helper, "kick-tgt");
+        UUID partyId = PartyManager.getOrCreateParty(leader);
+        storage(helper).addPlayerToParty(partyId, target.getUUID());
+
+        PartyManager.kickMember(leader, target.getUUID());
+
+        Team team = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must survive a kick"));
+        check(!team.getMembers().contains(target.getUUID()),
+                "kick must remove the target from the FTB team");
+        check(!PartyManager.isInParty(target), "DMZ must stop seeing the kicked player as in the party");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /** The party-PvP toggle round-trips through this mod's property, never the claim flag. */
+    @GameTest(template = "empty")
+    public static void pvpFlagRoundTrip(GameTestHelper helper) {
+        ServerPlayer leader = joinedPlayer(helper, "pvp-lead");
+        UUID partyId = PartyManager.getOrCreateParty(leader);
+        PartyTeam team = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+
+        // The claim's own PvP flag, set to a value the toggle must not disturb.
+        team.setProperty(FTBChunksProperties.ALLOW_PVP, false);
+        check(!Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP)),
+                "new parties start with friendly fire off (native createParty semantics)");
+
+        PartyManager.togglePartyPvp(leader);
+        check(Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP)),
+                "the toggle must flip this mod's party_pvp property");
+        check(!Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP)),
+                "the toggle must never touch the claim-level ALLOW_PVP flag");
+
+        PartyManager.togglePartyPvp(leader);
+        check(!Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP)),
+                "a second toggle must flip the property back");
+        check(!Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP)),
+                "the claim flag must stay untouched after both toggles");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /** Leadership changes move FTB ownership - the write-through refreshLeadership relies on. */
+    @GameTest(template = "empty")
+    public static void leaderTransferWritesThrough(GameTestHelper helper) {
+        ServerPlayer founder = joinedPlayer(helper, "lead-a");
+        ServerPlayer successor = joinedPlayer(helper, "lead-b");
+        UUID partyId = PartyManager.getOrCreateParty(founder);
+        storage(helper).addPlayerToParty(partyId, successor.getUUID());
+
+        storage(helper).getParty(partyId).setLeaderId(successor.getUUID());
+
+        Team team = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        check(successor.getUUID().equals(team.getOwner()),
+                "setLeaderId must move FTB ownership");
+        check(PartyManager.isPartyLeader(successor), "DMZ must see the successor as leader");
+        check(!PartyManager.isPartyLeader(founder), "DMZ must stop seeing the founder as leader");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    // --- migration ---------------------------------------------------------
+
+    /** The native import preserves ids, members, owner and the PvP flag - and never re-runs. */
+    @GameTest(template = "empty")
+    public static void nativeMigrationPreservesIds(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        UUID partyId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        UUID member = UUID.randomUUID();
+
+        // Native schema, written exactly as DMZ's save would (issue #2 fixture).
+        CompoundTag entry = new CompoundTag();
+        entry.putUUID("PartyId", partyId);
+        entry.putUUID("OwnerId", owner);
+        entry.putUUID("LeaderId", owner);
+        entry.putBoolean("PvpEnabled", true);
+        ListTag members = new ListTag();
+        for (UUID id : new UUID[] {owner, member}) {
+            CompoundTag memberTag = new CompoundTag();
+            memberTag.putUUID("Id", id);
+            members.add(memberTag);
+        }
+        entry.put("Members", members);
+        ListTag parties = new ListTag();
+        parties.add(entry);
+        CompoundTag root = new CompoundTag();
+        root.put("Parties", parties);
+
+        Path file = PartyBridge.nativePartyFile(server);
+        try {
+            Path parent = file.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            NbtIo.writeCompressed(root, file.toFile());
+
+            PartyBridge.migrate(server);
+
+            PartyTeam imported = (PartyTeam) teams().getTeamByID(partyId)
+                    .orElseThrow(() -> new GameTestAssertException(
+                            "the import must create an FTB party under the native id"));
+            check(imported.getMembers().contains(owner) && imported.getMembers().contains(member),
+                    "the import must carry every native member");
+            check(owner.equals(imported.getOwner()), "the import must carry the native owner");
+            check(Boolean.TRUE.equals(imported.getProperty(PartyProperties.PARTY_PVP)),
+                    "the import must carry the native PvP flag");
+
+            int sizeAfterFirst = teams().getTeamMap().size();
+            PartyBridge.migrate(server);
+            check(teams().getTeamMap().size() == sizeAfterFirst,
+                    "a second import must be a no-op (ids already present)");
+        } catch (IOException failure) {
+            throw new GameTestAssertException("migration fixture could not be written: " + failure);
+        } finally {
+            disbandIfPresent(partyId);
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException ignored) {
+                // Leftover file is cleaned by the gradle prep task anyway.
+            }
+        }
+        helper.succeed();
+    }
+
+    // --- consumer smoke ----------------------------------------------------
+
+    /**
+     * The quest layer's party view resolves through the bridge:
+     * {@code nearbyMembers} (and through it {@code participants}) must
+     * see the FTB-backed party members and nobody else.
+     */
+    @GameTest(template = "empty")
+    public static void questPartySmoke(GameTestHelper helper) {
+        ServerPlayer quester = joinedPlayer(helper, "quest-a");
+        ServerPlayer mate = joinedPlayer(helper, "quest-b");
+        ServerPlayer bystander = joinedPlayer(helper, "quest-c");
+        UUID partyId = PartyManager.getOrCreateParty(quester);
+        storage(helper).addPlayerToParty(partyId, mate.getUUID());
+
+        // Same spot: any non-zero share range then counts them as in range.
+        positionAtStructureOrigin(helper, quester);
+        positionAtStructureOrigin(helper, mate);
+        positionAtStructureOrigin(helper, bystander);
+
+        List<ServerPlayer> near = QuestParty.nearbyMembers(quester);
+        check(near.contains(mate), "quest sharing must see the party member");
+        check(near.contains(quester), "quest sharing must include the caller");
+        check(!near.contains(bystander), "quest sharing must exclude a non-member");
+        check(QuestParty.participants(quester, "dragonminez_ftb:smoke") != null,
+                "participants must resolve through the party without failing");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+}
