@@ -18,11 +18,14 @@ import org.bitwisemadness.dragonminezftb.config.ProtectionConfig;
  * the {@code LivingAttackEvent} handler (entities).
  *
  * <p><b>Terrain</b> ({@link #mayGrief}) is <em>flag-driven</em>, not
- * membership-driven (owner ruling): the claim's "explosions can damage
- * terrain" flag decides for <em>everyone</em> - the claim's own members
- * included - and FTB Chunks' bypass permission is the admin escape hatch.
- * DMZ's own gates (gamerules, structure boxes) run before ours; this rule
- * only ever adds a denial.</p>
+ * membership-driven (owner ruling): this mod's own ki-grief team property
+ * ({@link ClaimProperties#KI_GRIEF}, issue #6) decides for <em>everyone</em>
+ * - the claim's own members included - and FTB Chunks' bypass permission is
+ * the admin escape hatch. The property is deliberately independent of FTB
+ * Chunks' "explosions can damage terrain" flag, so a team can allow TNT and
+ * creeper damage while forbidding ki, or the reverse. DMZ's own gates
+ * (gamerules, structure boxes) run before ours; this rule only ever adds a
+ * denial.</p>
  *
  * <p><b>Entities</b> ({@link #mayDamage}) keys off the <em>victim's</em>
  * position, because that is where the damage lands: player victims follow
@@ -44,8 +47,8 @@ public final class ClaimProtection {
 
     /**
      * Whether a ki blast may break the block at {@code pos}: config gates,
-     * then unclaimed -> allow, bypass -> allow, otherwise the claim's
-     * explosion-damage flag decides.
+     * then unclaimed -> allow, bypass -> allow, otherwise the team's
+     * ki-grief property decides ({@link ClaimProperties#KI_GRIEF}).
      *
      * @param level    the server level being griefed
      * @param pos      the block position the gate is asking about
@@ -63,7 +66,8 @@ public final class ClaimProtection {
         if (attacker != null && FTBChunksAPI.api().getManager().getBypassProtection(attacker.getUUID())) {
             return true;
         }
-        return claim.getTeamData().canExplosionsDamageTerrain();
+        Boolean allowed = claim.getTeamData().getTeam().getProperty(ClaimProperties.KI_GRIEF);
+        return !Boolean.FALSE.equals(allowed);
     }
 
     /**

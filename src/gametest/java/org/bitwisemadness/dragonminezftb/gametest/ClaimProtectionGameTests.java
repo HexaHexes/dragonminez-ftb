@@ -39,6 +39,7 @@ import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import org.bitwisemadness.dragonminezftb.DragonMineZFtb;
+import org.bitwisemadness.dragonminezftb.compat.ClaimProperties;
 import org.bitwisemadness.dragonminezftb.config.ProtectionConfig;
 import org.bitwisemadness.dragonminezftb.events.ClaimProtectionEvents;
 
@@ -210,25 +211,45 @@ public final class ClaimProtectionGameTests {
         helper.succeed();
     }
 
-    /** Flag-driven rule: a claim whose explosion flag is off stops every attacker. */
+    /** Flag-driven rule: a claim whose ki-grief flag is off stops every attacker. */
     @GameTest(template = "empty")
-    public static void claimedTerrainDeniedWhenExplosionsDisallowed(GameTestHelper helper) {
+    public static void claimedTerrainDeniedWhenKiGriefDisabled(GameTestHelper helper) {
         ServerPlayer attacker = rawPlayer(helper, "denied");
         Team team = claimHere(helper);
-        team.setProperty(FTBChunksProperties.ALLOW_EXPLOSIONS, false);
+        team.setProperty(ClaimProperties.KI_GRIEF, false);
         check(!gate(helper, attacker).canGrief(helper.absolutePos(BlockPos.ZERO)),
-                "a claim that forbids explosion damage must deny ki grief");
+                "a claim that forbids ki grief must deny ki grief");
         helper.succeed();
     }
 
     /** ...and a claim whose flag is on allows everyone, members included. */
     @GameTest(template = "empty")
-    public static void claimedTerrainAllowedWhenExplosionsAllowed(GameTestHelper helper) {
+    public static void claimedTerrainAllowedWhenKiGriefEnabled(GameTestHelper helper) {
         ServerPlayer attacker = rawPlayer(helper, "allowed");
         Team team = claimHere(helper);
-        team.setProperty(FTBChunksProperties.ALLOW_EXPLOSIONS, true);
+        team.setProperty(ClaimProperties.KI_GRIEF, true);
         check(gate(helper, attacker).canGrief(helper.absolutePos(BlockPos.ZERO)),
-                "a claim that allows explosion damage must allow ki grief");
+                "a claim that allows ki grief must allow ki grief");
+        helper.succeed();
+    }
+
+    /**
+     * The point of issue #6: ki follows its own team flag, not FTB Chunks'
+     * explosion flag - both directions inside one claim, so a team can mix
+     * the two settings either way.
+     */
+    @GameTest(template = "empty")
+    public static void kiGriefFlagIndependentOfExplosionsFlag(GameTestHelper helper) {
+        ServerPlayer attacker = rawPlayer(helper, "independent");
+        Team team = claimHere(helper);
+        team.setProperty(FTBChunksProperties.ALLOW_EXPLOSIONS, false);
+        team.setProperty(ClaimProperties.KI_GRIEF, true);
+        check(gate(helper, attacker).canGrief(helper.absolutePos(BlockPos.ZERO)),
+                "explosions off + ki on: ki grief must still be allowed");
+        team.setProperty(FTBChunksProperties.ALLOW_EXPLOSIONS, true);
+        team.setProperty(ClaimProperties.KI_GRIEF, false);
+        check(!gate(helper, attacker).canGrief(helper.absolutePos(BlockPos.ZERO)),
+                "explosions on + ki off: ki grief must be denied");
         helper.succeed();
     }
 
@@ -237,7 +258,7 @@ public final class ClaimProtectionGameTests {
     public static void bypassGrantsClaimedGrief(GameTestHelper helper) {
         ServerPlayer attacker = joinedPlayer(helper, "bypass");
         Team team = claimHere(helper);
-        team.setProperty(FTBChunksProperties.ALLOW_EXPLOSIONS, false);
+        team.setProperty(ClaimProperties.KI_GRIEF, false);
         var manager = FTBChunksAPI.api().getManager();
         manager.setBypassProtection(attacker.getUUID(), true);
         try {
@@ -254,7 +275,7 @@ public final class ClaimProtectionGameTests {
     public static void configDisablesTerrainProtection(GameTestHelper helper) {
         ServerPlayer attacker = rawPlayer(helper, "config-off");
         Team team = claimHere(helper);
-        team.setProperty(FTBChunksProperties.ALLOW_EXPLOSIONS, false);
+        team.setProperty(ClaimProperties.KI_GRIEF, false);
         boolean wasEnabled = ProtectionConfig.PROTECT_TERRAIN.get();
         try {
             ProtectionConfig.PROTECT_TERRAIN.set(false);
