@@ -1,6 +1,7 @@
 package org.bitwisemadness.dragonminezftb.party;
 
 import com.dragonminez.server.world.data.PartySavedData;
+import dev.ftb.mods.ftbchunks.api.FTBChunksProperties;
 import dev.ftb.mods.ftbteams.api.Team;
 import dev.ftb.mods.ftbteams.data.PartyTeam;
 import java.util.ArrayList;
@@ -15,9 +16,10 @@ import java.util.UUID;
  * <p>{@code leaderId} and {@code ownerId} both map onto FTB's single
  * ownership knob (the design's accepted convergence): reads answer from
  * {@link Team#getOwner()}, {@link #setLeaderId} and {@link #setOwnerId}
- * both move FTB ownership. The party PvP flag round-trips through this
- * mod's own {@link PartyProperties#PARTY_PVP} team property, never FTB
- * Chunks' claim-level {@code ALLOW_PVP}.</p>
+ * both move FTB ownership. The party PvP flag round-trips through FTB
+ * Chunks' {@code ALLOW_PVP} ("Allow PvP Combat") - the maintainer's
+ * ruling (issue #17): one flag, one place, in the FTB Chunks section of
+ * the team settings.</p>
  *
  * <p>Snapshots ({@link #getMembers()}) are safe because no DMZ call
  * site mutates the returned list in place (verified across the whole
@@ -34,7 +36,7 @@ public final class PartyInstanceView extends PartySavedData.PartyInstance {
     }
 
     private static boolean isPvpOf(Team team) {
-        return Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP));
+        return Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP));
     }
 
     @Override
@@ -64,7 +66,7 @@ public final class PartyInstanceView extends PartySavedData.PartyInstance {
 
     @Override
     public boolean isPvpEnabled() {
-        return Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP));
+        return Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP));
     }
 
     @Override
@@ -79,7 +81,7 @@ public final class PartyInstanceView extends PartySavedData.PartyInstance {
 
     @Override
     public void setPvpEnabled(boolean pvpEnabled) {
-        team.setProperty(PartyProperties.PARTY_PVP, pvpEnabled);
+        team.setProperty(FTBChunksProperties.ALLOW_PVP, pvpEnabled);
         team.markDirty();
     }
 

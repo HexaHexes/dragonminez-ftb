@@ -37,7 +37,6 @@ import org.bitwisemadness.dragonminezftb.DragonMineZFtb;
 import org.bitwisemadness.dragonminezftb.config.PartyBridgeConfig;
 import org.bitwisemadness.dragonminezftb.party.FtbBackedPartyData;
 import org.bitwisemadness.dragonminezftb.party.PartyBridge;
-import org.bitwisemadness.dragonminezftb.party.PartyProperties;
 
 /**
  * GameTests for the FTB Teams party bridge (issue #2): DMZ's party
@@ -319,7 +318,7 @@ public final class PartyBridgeGameTests {
         helper.succeed();
     }
 
-    /** The party-PvP toggle round-trips through this mod's property, never the claim flag. */
+    /** The party-PvP toggle round-trips through FTB Chunks' Allow PvP Combat (issue #17). */
     @GameTest(template = "empty")
     public static void pvpFlagRoundTrip(GameTestHelper helper) {
         ServerPlayer leader = joinedPlayer(helper, "pvp-lead");
@@ -327,22 +326,18 @@ public final class PartyBridgeGameTests {
         PartyTeam team = (PartyTeam) teams().getTeamByID(partyId)
                 .orElseThrow(() -> new GameTestAssertException("the party must exist"));
 
-        // The claim's own PvP flag, set to a value the toggle must not disturb.
+        // Start from the claim-level PvP flag off; the toggle owns this flag now.
         team.setProperty(FTBChunksProperties.ALLOW_PVP, false);
-        check(!Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP)),
-                "new parties start with friendly fire off (native createParty semantics)");
+        check(!Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP)),
+                "parties start with Allow PvP Combat off");
 
         PartyManager.togglePartyPvp(leader);
-        check(Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP)),
-                "the toggle must flip this mod's party_pvp property");
-        check(!Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP)),
-                "the toggle must never touch the claim-level ALLOW_PVP flag");
+        check(Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP)),
+                "the toggle must flip FTB Chunks' Allow PvP Combat");
 
         PartyManager.togglePartyPvp(leader);
-        check(!Boolean.TRUE.equals(team.getProperty(PartyProperties.PARTY_PVP)),
-                "a second toggle must flip the property back");
         check(!Boolean.TRUE.equals(team.getProperty(FTBChunksProperties.ALLOW_PVP)),
-                "the claim flag must stay untouched after both toggles");
+                "a second toggle must flip it back");
 
         storage(helper).removeParty(partyId);
         helper.succeed();
@@ -602,8 +597,8 @@ public final class PartyBridgeGameTests {
             check(imported.getMembers().contains(owner) && imported.getMembers().contains(member),
                     "the import must carry every native member");
             check(owner.equals(imported.getOwner()), "the import must carry the native owner");
-            check(Boolean.TRUE.equals(imported.getProperty(PartyProperties.PARTY_PVP)),
-                    "the import must carry the native PvP flag");
+            check(Boolean.TRUE.equals(imported.getProperty(FTBChunksProperties.ALLOW_PVP)),
+                    "the import must carry the native PvP flag into Allow PvP Combat");
 
             int sizeAfterFirst = teams().getTeamMap().size();
             PartyBridge.migrate(server);
