@@ -37,16 +37,32 @@ public final class PartyBridgeEvents {
     }
 
     /**
+     * Opens the login window for the logging-in player (FTB-authority
+     * ruling): DMZ-side flows that reset party state during that player's
+     * own login - the character-slot load calls {@code leaveParty} - must
+     * not evict them from the FTB team, so the facade refuses removals of
+     * this player until the window closes at {@link EventPriority#LOWEST}.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLoginWindowOpen(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            PartyBridge.loginWindowPlayer = player.getUUID();
+        }
+    }
+
+    /**
      * Repairs effective-team links for the logging-in player's party
      * (issue #11): members added while offline or by the native import
      * never run FTB's join, so their canonical membership link can sit
      * on the personal team until this runs. Idempotent - members already
-     * linked by {@code PartyTeam.join} are left untouched.
+     * linked by {@code PartyTeam.join} are left untouched. Closes the
+     * login window opened at {@link EventPriority#HIGHEST}.
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             PartyBridge.repairEffectiveTeamLinks(player);
+            PartyBridge.loginWindowPlayer = null;
         }
     }
 }

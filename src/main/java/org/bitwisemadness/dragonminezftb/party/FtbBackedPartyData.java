@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
+import org.bitwisemadness.dragonminezftb.DragonMineZFtb;
 
 /**
  * The {@link PartySavedData} the mixin returns from {@code get(server)}
@@ -95,6 +96,14 @@ public final class FtbBackedPartyData extends PartySavedData {
 
     @Override
     public void removePlayer(UUID playerId) {
+        if (playerId != null && playerId.equals(PartyBridge.loginWindowPlayer)) {
+            // FTB is the authority: a DMZ-side reset inside this player's
+            // own login window (the character-slot load flow) must not evict
+            // them from the FTB team.
+            DragonMineZFtb.LOGGER.warn("[bridge] refused removal of {} during their login window "
+                    + "(FTB is the authority for team membership)", playerId);
+            return;
+        }
         PartyBridge.leaveParty(server, playerId);
     }
 
