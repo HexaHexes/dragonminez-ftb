@@ -60,6 +60,17 @@ public final class PartyBridge {
     /** DMZ's {@code PartySavedData.FILE_NAME}: the native file's key. */
     static final String NATIVE_FILE_NAME = "dragonminez_parties";
 
+    /**
+     * The player whose {@code PlayerLoggedInEvent} dispatch is in flight,
+     * or {@code null}. FTB is the authority for team membership (bridge
+     * ruling): a DMZ-side flow that runs during a player's own login - the
+     * character-slot mod resets party state there by calling
+     * {@code PartyManager.leaveParty} - must never evict that player from
+     * the FTB team. Removals for <em>other</em> players during the window
+     * (kicks, disbands) are unaffected.
+     */
+    public static volatile UUID loginWindowPlayer;
+
     private PartyBridge() {
     }
 
