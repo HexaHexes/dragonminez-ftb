@@ -4,6 +4,7 @@ import com.dragonminez.common.quest.PartyManager;
 import com.dragonminez.common.quest.QuestParty;
 import com.dragonminez.server.world.data.PartySavedData;
 import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.ftb.mods.ftbchunks.api.FTBChunksProperties;
 import dev.ftb.mods.ftbteams.api.Team;
 import dev.ftb.mods.ftbteams.data.PartyTeam;
@@ -84,12 +85,21 @@ public final class PartyBridgeGameTests {
      * helpers need the connection it leaves behind.
      */
     private static ServerPlayer joinedPlayer(GameTestHelper helper, String name) {
+        return joinedPlayer(helper, name, UUID.randomUUID());
+    }
+
+    /**
+     * The same real join with a caller-chosen UUID, so a test can add a
+     * player to a party while they are offline and then log them in as
+     * exactly that identity (issue #11).
+     */
+    private static ServerPlayer joinedPlayer(GameTestHelper helper, String name, UUID id) {
         var server = helper.getLevel().getServer();
         String unique = name + JOIN_IDS.incrementAndGet();
         if (unique.length() > 16) {
             unique = unique.substring(0, 16);
         }
-        var profile = new GameProfile(UUID.randomUUID(), unique);
+        var profile = new GameProfile(id, unique);
         var player = new ServerPlayer(server, helper.getLevel(), profile);
 
         var embedded = new EmbeddedChannel();
@@ -333,6 +343,123 @@ public final class PartyBridgeGameTests {
                 "setLeaderId must move FTB ownership");
         check(PartyManager.isPartyLeader(successor), "DMZ must see the successor as leader");
         check(!PartyManager.isPartyLeader(founder), "DMZ must stop seeing the founder as leader");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    // --- login repair (issue #11) ------------------------------------------
+
+    /**
+     * A member added while offline - with no personal team yet - must
+     * link their effective team at first login: FTB's canonical
+     * membership read answers from that link, so leaving it on the
+     * freshly created personal team would hide the party from the FTB
+     * API, the Teams GUI and FTB Chunks until the next restart.
+     */
+    @GameTest(template = "empty")
+    public static void offlineAddLinksEffectiveTeamAtLogin(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "oa-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        UUID recruitId = UUID.randomUUID();
+
+        storage(helper).addPlayerToParty(partyId, recruitId);
+
+        ServerPlayer recruit = joinedPlayer(helper, "oa-recruit", recruitId);
+        check(teams().getTeamForPlayerID(recruitId)
+                        .map(t -> t.getId().equals(partyId)).orElse(false),
+                "login must link the recruit's effective team to the party, not leave it on the personal team");
+        check(PartyManager.isInParty(recruit), "DMZ must see the recruit as in the party");
+        check(PartyManager.getPartyMemberIds(owner).contains(recruitId),
+                "the member list must contain the offline-added recruit");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /**
+     * While the owner is offline, a member's login must not move FTB
+     * ownership (issue #11 defect 2): DMZ's reconcile forces its
+     * presence-driven leader candidate through the collapsed leader/owner
+     * knob, which would demote the real owner on every login and hand
+     * ownership back when they return. The reconcile seam is driven
+     * directly as well as through the join, so the test does not depend
+     * on DMZ's async storage timing.
+     */
+    @GameTest(template = "empty")
+    public static void loginKeepsOfflineOwner(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        ServerPlayer owner = joinedPlayer(helper, "ko-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        UUID memberId = UUID.randomUUID();
+        storage(helper).addPlayerToParty(partyId, memberId);
+
+        // Owner goes offline without a logout event, so no logout-driven
+        // leadership refresh runs before the member's login.
+        server.getPlayerList().remove(owner);
+        ServerPlayer member = joinedPlayer(helper, "ko-member", memberId);
+        PartyManager.reconcile(member);
+
+        Team team = teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        check(owner.getUUID().equals(team.getOwner()),
+                "the offline owner must keep FTB ownership across the member's login");
+        check(team.getMembers().contains(member.getUUID())
+                        && team.getMembers().contains(owner.getUUID()),
+                "the party must still hold both members");
+        check(PartyManager.isPartyLeader(owner) || !PartyManager.isPartyLeader(member),
+                "DMZ must not crown the logging-in member as leader while the owner is offline");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /**
+     * A member added while offline but with a personal team from an
+     * earlier session links at the offline add itself, and FTB's own
+     * leave/join then works for them - the unlinked state used to make
+     * both throw and the bridge silently fell back to raw rank removal.
+     */
+    @GameTest(template = "empty")
+    public static void ftbApiLeaveJoinWorksForOfflineAdd(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        ServerPlayer owner = joinedPlayer(helper, "fa-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        ServerPlayer mate = joinedPlayer(helper, "fa-mate");
+        UUID mateId = mate.getUUID();
+
+        // Mate goes offline (personal team persists), then is added to
+        // the party through the offline path.
+        server.getPlayerList().remove(mate);
+        storage(helper).addPlayerToParty(partyId, mateId);
+        check(teams().getTeamForPlayerID(mateId)
+                        .map(t -> t.getId().equals(partyId)).orElse(false),
+                "the offline add must link an existing personal team to the party");
+
+        mate = joinedPlayer(helper, "fa-mate", mateId);
+        PartyTeam party = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        try {
+            party.leave(mateId);
+        } catch (CommandSyntaxException | RuntimeException failure) {
+            throw new GameTestAssertException(
+                    "FTB's own leave must succeed for an offline-added member: " + failure);
+        }
+        check(!party.getMembers().contains(mateId), "FTB leave must remove the member");
+        check(!teams().getTeamForPlayerID(mateId)
+                        .map(t -> t.getId().equals(partyId)).orElse(false),
+                "FTB leave must reset the leaver's effective-team link");
+
+        try {
+            party.join(mate);
+        } catch (CommandSyntaxException | RuntimeException failure) {
+            throw new GameTestAssertException(
+                    "FTB's own join must succeed for the returned member: " + failure);
+        }
+        check(party.getMembers().contains(mateId), "FTB join must restore the member");
+        check(teams().getTeamForPlayerID(mateId)
+                        .map(t -> t.getId().equals(partyId)).orElse(false),
+                "FTB join must relink the returned member's effective team");
 
         storage(helper).removeParty(partyId);
         helper.succeed();
