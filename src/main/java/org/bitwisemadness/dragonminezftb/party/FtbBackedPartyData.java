@@ -33,27 +33,42 @@ public final class FtbBackedPartyData extends PartySavedData {
         this.server = server;
     }
 
+    /**
+     * The FTB manager this facade may answer from: FTB's singleton, but
+     * only while it exists (post-stop degradation, issue #11) and belongs
+     * to the server DMZ handed in (issue #10 item 5) - reads must not
+     * silently cross servers the moment the two disagree.
+     */
+    private TeamManagerImpl managerForThisServer() {
+        TeamManagerImpl manager = TeamManagerImpl.INSTANCE;
+        return manager != null && manager.getServer() == server ? manager : null;
+    }
+
     @Override
     public PartyInstance getPartyOf(UUID playerId) {
+        if (managerForThisServer() == null) {
+            return null;
+        }
         PartyTeam party = PartyBridge.partyOf(playerId);
         return party == null ? null : new PartyInstanceView(party);
     }
 
     @Override
     public PartyInstance getParty(UUID partyId) {
-        if (partyId == null || TeamManagerImpl.INSTANCE == null) {
+        TeamManagerImpl manager = managerForThisServer();
+        if (manager == null || partyId == null) {
             return null;
         }
-        Team team = TeamManagerImpl.INSTANCE.getTeamByID(partyId).orElse(null);
+        Team team = manager.getTeamByID(partyId).orElse(null);
         return team != null && team.isPartyTeam() ? new PartyInstanceView((PartyTeam) team) : null;
     }
 
     @Override
     public Collection<PartyInstance> getParties() {
-        TeamManagerImpl manager = TeamManagerImpl.INSTANCE;
+        TeamManagerImpl manager = managerForThisServer();
         if (manager == null) {
-            // Post-stop degradation (issue #11): FTB nulls its instance in
-            // the server-stopped handler; read "no parties" instead of NPE.
+            // No manager for this server (stopped or foreign): read "no
+            // parties" instead of NPE-ing (issues #10 and #11).
             return Collections.emptyList();
         }
         List<PartyInstance> views = new ArrayList<>();

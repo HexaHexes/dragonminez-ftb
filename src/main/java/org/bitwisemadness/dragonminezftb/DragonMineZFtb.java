@@ -8,6 +8,7 @@ import org.bitwisemadness.dragonminezftb.compat.ClaimProperties;
 import org.bitwisemadness.dragonminezftb.config.PartyBridgeConfig;
 import org.bitwisemadness.dragonminezftb.config.ProtectionConfig;
 import org.bitwisemadness.dragonminezftb.party.PartyProperties;
+import org.bitwisemadness.dragonminezftb.party.PartySync;
 import org.slf4j.Logger;
 
 /**
@@ -41,6 +42,7 @@ public final class DragonMineZFtb {
                 "dragonminez_ftb-party-server.toml");
         PartyProperties.register();
         ClaimProperties.register();
+        PartySync.register();
         LOGGER.info("DragonMine Z: FTB Support initialized");
     }
 }

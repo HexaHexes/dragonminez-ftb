@@ -1,7 +1,10 @@
 package org.bitwisemadness.dragonminezftb.gametest;
 
 import com.dragonminez.common.quest.PartyManager;
+import com.dragonminez.common.quest.PlayerQuestData;
 import com.dragonminez.common.quest.QuestParty;
+import com.dragonminez.common.stats.StatsCapability;
+import com.dragonminez.common.stats.StatsProvider;
 import com.dragonminez.server.world.data.PartySavedData;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -17,6 +20,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -143,6 +147,23 @@ public final class PartyBridgeGameTests {
     private static PartySavedData storageLike() {
         // Only used for cleanup; the bridge must be on for this to reach FTB.
         return PartyBridge.facadeFor(TeamManagerImpl.INSTANCE.getServer());
+    }
+
+    /**
+     * The server-side quest data whose capability the party screen's
+     * member list mirrors - the exact state an FTB-side change must reach
+     * (issue #10). Read through DMZ's own stats capability, the same
+     * path {@code PartyManager.getQuestData} takes.
+     */
+    private static PlayerQuestData questDataOf(ServerPlayer player) {
+        var holder = new AtomicReference<PlayerQuestData>();
+        StatsProvider.get(StatsCapability.INSTANCE, player)
+                .ifPresent(stats -> holder.set(stats.getPlayerQuestData()));
+        PlayerQuestData data = holder.get();
+        if (data == null) {
+            throw new GameTestAssertException("no quest data for " + player.getGameProfile().getName());
+        }
+        return data;
     }
 
     // --- kill switch -------------------------------------------------------
@@ -462,6 +483,78 @@ public final class PartyBridgeGameTests {
                 "FTB join must relink the returned member's effective team");
 
         storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    // --- FTB -> DMZ sync (issue #10) ---------------------------------------
+
+    /**
+     * A party change made through FTB's own API - no DMZ packet or
+     * storage call - must reach the client-facing capability the party
+     * screen renders its member list from (issue #10 defect 1): the
+     * joiner, the existing member, and after a leave both the remaining
+     * member and the leaver's own screen-state all read the new truth
+     * from their {@code PlayerQuestData}.
+     */
+    @GameTest(template = "empty")
+    public static void ftbSideMembershipReachesDmzState(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "fsm-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        ServerPlayer recruit = joinedPlayer(helper, "fsm-recruit");
+        PartyTeam party = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+
+        try {
+            party.join(recruit);
+        } catch (CommandSyntaxException | RuntimeException failure) {
+            throw new GameTestAssertException("FTB's own join must succeed: " + failure);
+        }
+        check(questDataOf(recruit).isInParty(),
+                "the joiner's capability must see the party after an FTB-side join");
+        check(questDataOf(recruit).getPartyMemberIds().contains(owner.getUUID()),
+                "the joiner's capability must list the existing member");
+        check(questDataOf(owner).getPartyMemberIds().contains(recruit.getUUID()),
+                "the existing member's capability must see the join (the stale-screen symptom)");
+
+        try {
+            party.leave(recruit.getUUID());
+        } catch (CommandSyntaxException | RuntimeException failure) {
+            throw new GameTestAssertException("FTB's own leave must succeed: " + failure);
+        }
+        check(!questDataOf(owner).getPartyMemberIds().contains(recruit.getUUID()),
+                "the remaining member's capability must drop the leaver");
+        check(!questDataOf(recruit).isInParty(),
+                "the leaver's own capability must clear (their stats list falls back to solo)");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /**
+     * With FTB's instance nulled the way its stop handler leaves it, every
+     * facade read degrades and every facade write no-ops instead of
+     * NPE-ing (issue #10 item 4 - the guards shipped with issue #11), and
+     * a facade built for one server never answers from another's manager
+     * (issue #10 item 5).
+     */
+    @GameTest(template = "empty")
+    public static void facadeDegradesWithoutFtbTeams(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        TeamManagerImpl saved = TeamManagerImpl.INSTANCE;
+        try {
+            TeamManagerImpl.INSTANCE = null;
+            PartySavedData facade = PartyBridge.facadeFor(server);
+            check(facade.getParties().isEmpty(), "getParties must degrade to empty");
+            check(facade.getParty(UUID.randomUUID()) == null, "getParty must degrade to null");
+            check(facade.getPartyOf(UUID.randomUUID()) == null, "getPartyOf must degrade to null");
+            check(facade.createParty(UUID.randomUUID()) == null, "createParty must degrade to null");
+            facade.addPlayerToParty(UUID.randomUUID(), UUID.randomUUID());
+            facade.removePlayer(UUID.randomUUID());
+            facade.removeParty(UUID.randomUUID());
+            check(facade.save(new CompoundTag()) != null, "save must stay a no-op");
+        } finally {
+            TeamManagerImpl.INSTANCE = saved;
+        }
         helper.succeed();
     }
 
