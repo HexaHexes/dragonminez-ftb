@@ -558,6 +558,42 @@ public final class PartyBridgeGameTests {
         helper.succeed();
     }
 
+    /**
+     * DMZ's whole leave flow is suppressed while the leaving player's own
+     * login window is open (issue #19): the character-slot reset must not
+     * clear the actor's capability or touch FTB - FTB is the authority
+     * and DMZ follows it. Outside the window the same call behaves
+     * normally.
+     */
+    @GameTest(template = "empty")
+    public static void loginWindowSuppressesDmzLeave(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "lw-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        PartyTeam team = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        check(questDataOf(owner).isInParty(), "the capability must start in the party");
+
+        PartyBridge.loginWindowPlayer = owner.getUUID();
+        try {
+            PartyManager.leaveParty(owner, false);
+        } finally {
+            PartyBridge.loginWindowPlayer = null;
+        }
+        check(team.getMembers().contains(owner.getUUID()),
+                "the login-window leave must not remove the FTB member");
+        check(questDataOf(owner).isInParty(),
+                "the login-window leave must not clear the DMZ capability");
+
+        PartyManager.leaveParty(owner, false);
+        check(!team.getMembers().contains(owner.getUUID()),
+                "an explicit leave outside the window must still remove the member");
+        check(!questDataOf(owner).isInParty(),
+                "an explicit leave outside the window must clear the capability");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
     // --- migration ---------------------------------------------------------
 
     /** The native import preserves ids, members, owner and the PvP flag - and never re-runs. */
