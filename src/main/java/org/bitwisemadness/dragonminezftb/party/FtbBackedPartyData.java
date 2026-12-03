@@ -41,7 +41,7 @@ public final class FtbBackedPartyData extends PartySavedData {
 
     @Override
     public PartyInstance getParty(UUID partyId) {
-        if (partyId == null) {
+        if (partyId == null || TeamManagerImpl.INSTANCE == null) {
             return null;
         }
         Team team = TeamManagerImpl.INSTANCE.getTeamByID(partyId).orElse(null);
@@ -50,8 +50,14 @@ public final class FtbBackedPartyData extends PartySavedData {
 
     @Override
     public Collection<PartyInstance> getParties() {
+        TeamManagerImpl manager = TeamManagerImpl.INSTANCE;
+        if (manager == null) {
+            // Post-stop degradation (issue #11): FTB nulls its instance in
+            // the server-stopped handler; read "no parties" instead of NPE.
+            return Collections.emptyList();
+        }
         List<PartyInstance> views = new ArrayList<>();
-        for (Team team : TeamManagerImpl.INSTANCE.getTeamMap().values()) {
+        for (Team team : manager.getTeamMap().values()) {
             if (team.isPartyTeam()) {
                 views.add(new PartyInstanceView((PartyTeam) team));
             }
@@ -63,7 +69,8 @@ public final class FtbBackedPartyData extends PartySavedData {
     public PartyInstance createParty(UUID ownerId) {
         // Native createParty evicts the creator from any party first.
         removePlayer(ownerId);
-        return new PartyInstanceView(PartyBridge.createPartyTeam(server, ownerId));
+        PartyTeam team = PartyBridge.createPartyTeam(server, ownerId);
+        return team == null ? null : new PartyInstanceView(team);
     }
 
     @Override

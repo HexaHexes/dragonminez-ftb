@@ -97,11 +97,18 @@ public final class PartyBridge {
         if (playerId == null) {
             return null;
         }
-        Team effective = teams().getTeamForPlayerID(playerId).orElse(null);
+        TeamManagerImpl manager = teams();
+        if (manager == null) {
+            // Post-stop degradation (issue #11): FTB nulls its instance in
+            // the server-stopped handler, so DMZ calls that arrive after
+            // that must read "no party" instead of NPE-ing.
+            return null;
+        }
+        Team effective = manager.getTeamForPlayerID(playerId).orElse(null);
         if (effective != null && effective.isPartyTeam()) {
             return (PartyTeam) effective;
         }
-        for (Team team : teams().getTeamMap().values()) {
+        for (Team team : manager.getTeamMap().values()) {
             if (team.isPartyTeam() && team.getMembers().contains(playerId)) {
                 return (PartyTeam) team;
             }
@@ -120,6 +127,10 @@ public final class PartyBridge {
      */
     static PartyTeam createPartyTeam(MinecraftServer server, UUID ownerId) {
         TeamManagerImpl manager = teams();
+        if (manager == null) {
+            DragonMineZFtb.LOGGER.warn("Cannot create party {}: FTB Teams is not loaded", ownerId);
+            return null;
+        }
         PartyTeam team = new PartyTeam(manager, UUID.randomUUID());
         manager.getTeamMap().put(team.getId(), team);
         ServerPlayer online = server.getPlayerList().getPlayer(ownerId);
@@ -151,6 +162,13 @@ public final class PartyBridge {
             return;
         }
         UUID previous = team.getOwner();
+        if (previous != null && !previous.equals(net.minecraft.Util.NIL_UUID)
+                && teams().getServer().getPlayerList().getPlayer(previous) == null) {
+            // An absent owner keeps FTB ownership (issue #11 defect 2): DMZ's
+            // presence-driven login refresh would demote them every cycle, and
+            // the logout event still sees the leaver in the list for re-homes.
+            return;
+        }
         String name = teams().getPlayerName(newOwner).getString();
         try {
             team.transferOwnership(systemSource(teams().getServer()), new GameProfile(newOwner, name));
@@ -217,7 +235,11 @@ public final class PartyBridge {
         if (partyId == null) {
             return;
         }
-        Team team = teams().getTeamByID(partyId).orElse(null);
+        TeamManagerImpl manager = teams();
+        if (manager == null) {
+            return;
+        }
+        Team team = manager.getTeamByID(partyId).orElse(null);
         if (team == null || !team.isPartyTeam()) {
             return;
         }
@@ -275,7 +297,11 @@ public final class PartyBridge {
         if (partyId == null || playerId == null) {
             return;
         }
-        Team team = teams().getTeamByID(partyId).orElse(null);
+        TeamManagerImpl manager = teams();
+        if (manager == null) {
+            return;
+        }
+        Team team = manager.getTeamByID(partyId).orElse(null);
         if (team == null || !team.isPartyTeam()) {
             return;
         }
@@ -307,9 +333,42 @@ public final class PartyBridge {
 
     private static void addOffline(PartyTeam party, UUID playerId) {
         ((AbstractTeamBase) party).addMember(playerId, TeamRank.MEMBER);
+        PlayerTeam personal = teams().getPersonalTeamForPlayerID(playerId);
+        if (personal != null) {
+            // Link the effective team the way PartyTeam.join does for online
+            // players (issue #11); never-logged-in players get linked by the
+            // login-repair listener at their first join instead.
+            personal.setEffectiveTeam(party);
+            personal.markDirty();
+        }
         party.markDirty();
         teams().markDirty();
         teams().syncToAll(party);
+    }
+
+    /**
+     * Re-links every member of the logging-in player's party to it
+     * (issue #11): members added through the offline path or the native
+     * import never run {@link PartyTeam#join}, so their personal team's
+     * effective link - what the FTB API, the FTB Teams GUI and FTB
+     * Chunks resolve membership through - can sit on the personal team
+     * until the next server restart. Runs from a LOWEST-priority login
+     * listener, after FTB has created the logging-in player's personal
+     * team; cheap and idempotent, so it also closes the gap for any
+     * future write path that forgets the link.
+     */
+    public static void repairEffectiveTeamLinks(ServerPlayer player) {
+        PartyTeam party = partyOf(player.getUUID());
+        if (party == null) {
+            return;
+        }
+        for (UUID member : new ArrayList<>(party.getMembers())) {
+            PlayerTeam personal = teams().getPersonalTeamForPlayerID(member);
+            if (personal != null && !party.equals(personal.getEffectiveTeam())) {
+                personal.setEffectiveTeam(party);
+                personal.markDirty();
+            }
+        }
     }
 
     /**
@@ -365,6 +424,14 @@ public final class PartyBridge {
             manager.getTeamMap().put(team.getId(), team);
             for (UUID member : party.getMembers()) {
                 ((AbstractTeamBase) team).addMember(member, TeamRank.MEMBER);
+                PlayerTeam personal = manager.getPersonalTeamForPlayerID(member);
+                if (personal != null) {
+                    // Same link as PartyTeam.join (issue #11): migrated members
+                    // who logged in before keep FTB's canonical read on the
+                    // party; the login-repair listener covers the rest.
+                    personal.setEffectiveTeam(team);
+                    personal.markDirty();
+                }
             }
             UUID leader = party.getLeaderId() != null && party.getMembers().contains(party.getLeaderId())
                     ? party.getLeaderId()
