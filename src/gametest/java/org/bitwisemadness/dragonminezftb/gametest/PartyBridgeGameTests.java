@@ -6,6 +6,7 @@ import com.dragonminez.common.quest.QuestParty;
 import com.dragonminez.common.stats.StatsCapability;
 import com.dragonminez.common.stats.StatsProvider;
 import com.dragonminez.server.world.data.PartySavedData;
+import com.inmopx.dmzcharacterslots.CharacterSwitchSimulator;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.ftb.mods.ftbchunks.api.FTBChunksProperties;
@@ -589,6 +590,31 @@ public final class PartyBridgeGameTests {
                 "an explicit leave outside the window must still remove the member");
         check(!questDataOf(owner).isInParty(),
                 "an explicit leave outside the window must clear the capability");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /**
+     * A character-slot switch never resets the player's FTB team, even
+     * outside the login window (issue #19, maintainer ruling): the bridge
+     * suppresses DMZ's leaveParty whenever the character-slot mod is on
+     * the call stack - simulated here by driving the real method from a
+     * caller in the mod's own namespace.
+     */
+    @GameTest(template = "empty")
+    public static void characterSlotSwitchNeverResetsParty(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "cs-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        PartyTeam team = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        check(questDataOf(owner).isInParty(), "the capability must start in the party");
+
+        CharacterSwitchSimulator.resetParty(owner);
+        check(team.getMembers().contains(owner.getUUID()),
+                "a character-slot switch must not remove the FTB member");
+        check(questDataOf(owner).isInParty(),
+                "a character-slot switch must not clear the DMZ capability");
 
         storage(helper).removeParty(partyId);
         helper.succeed();
