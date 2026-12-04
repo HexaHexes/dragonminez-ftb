@@ -3,6 +3,7 @@ package org.bitwisemadness.dragonminezftb.party;
 import com.dragonminez.server.world.data.PartySavedData;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.ftb.mods.ftbchunks.api.FTBChunksProperties;
 import dev.ftb.mods.ftbteams.api.Team;
 import dev.ftb.mods.ftbteams.api.TeamRank;
 import dev.ftb.mods.ftbteams.api.event.TeamCreatedEvent;
@@ -450,7 +451,7 @@ public final class PartyBridge {
             if (leader != null && team.getMembers().contains(leader)) {
                 transferOwner(team, leader);
             }
-            team.setProperty(PartyProperties.PARTY_PVP, party.isPvpEnabled());
+            team.setProperty(FTBChunksProperties.ALLOW_PVP, party.isPvpEnabled());
             team.setProperty(TeamProperties.DISPLAY_NAME,
                     FTBTUtils.getDefaultPartyName(server, leader, null));
             team.setProperty(TeamProperties.COLOR, FTBTUtils.randomColor());

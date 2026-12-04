@@ -70,13 +70,13 @@ The party bridge lives in `dragonminez_ftb-party-server.toml`:
 
 ## Team settings
 
-Two of this mod's toggles belong to the team, not the server, and appear
-in the FTB Teams team-settings screen next to FTB Chunks' own flags:
+Two toggles belong to the team, not the server, and appear in the FTB
+Teams team-settings screen:
 
 | Setting | Default | What it does |
 |---|---|---|
-| Ki Griefing | on | Whether ki blasts may damage terrain in that team's claimed chunks - independent of the claim's explosion flag, so TNT and creeper damage keeps following that flag |
-| Party Friendly Fire | off | Whether ki and strike attacks damage members of the same DragonMine Z party |
+| Allow Ki Griefing Actions (in the FTB Chunks section) | off | Whether ki blasts may damage terrain in that team's claimed chunks - independent of the claim's explosion flag, so TNT and creeper damage keeps following that flag |
+| Allow PvP Combat (FTB Chunks' own flag) | off | Whether players can fight in that team's claims - DragonMine Z's party-PvP toggle reads and writes this same flag |
 
 ## Dependencies
 
