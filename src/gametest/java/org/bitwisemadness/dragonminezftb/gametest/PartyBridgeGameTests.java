@@ -6,6 +6,7 @@ import com.dragonminez.common.quest.QuestParty;
 import com.dragonminez.common.stats.StatsCapability;
 import com.dragonminez.common.stats.StatsProvider;
 import com.dragonminez.server.world.data.PartySavedData;
+import com.inmopx.dmzcharacterslots.CharacterSwitchSimulator;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.ftb.mods.ftbchunks.api.FTBChunksProperties;
@@ -550,6 +551,67 @@ public final class PartyBridgeGameTests {
         } finally {
             TeamManagerImpl.INSTANCE = saved;
         }
+        helper.succeed();
+    }
+
+    /**
+     * DMZ's whole leave flow is suppressed while the leaving player's own
+     * login window is open (issue #19): the character-slot reset must not
+     * clear the actor's capability or touch FTB - FTB is the authority
+     * and DMZ follows it. Outside the window the same call behaves
+     * normally.
+     */
+    @GameTest(template = "empty")
+    public static void loginWindowSuppressesDmzLeave(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "lw-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        PartyTeam team = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        check(questDataOf(owner).isInParty(), "the capability must start in the party");
+
+        PartyBridge.loginWindowPlayer = owner.getUUID();
+        try {
+            PartyManager.leaveParty(owner, false);
+        } finally {
+            PartyBridge.loginWindowPlayer = null;
+        }
+        check(team.getMembers().contains(owner.getUUID()),
+                "the login-window leave must not remove the FTB member");
+        check(questDataOf(owner).isInParty(),
+                "the login-window leave must not clear the DMZ capability");
+
+        PartyManager.leaveParty(owner, false);
+        check(!team.getMembers().contains(owner.getUUID()),
+                "an explicit leave outside the window must still remove the member");
+        check(!questDataOf(owner).isInParty(),
+                "an explicit leave outside the window must clear the capability");
+
+        storage(helper).removeParty(partyId);
+        helper.succeed();
+    }
+
+    /**
+     * A character-slot switch never resets the player's FTB team, even
+     * outside the login window (issue #19, maintainer ruling): the bridge
+     * suppresses DMZ's leaveParty whenever the character-slot mod is on
+     * the call stack - simulated here by driving the real method from a
+     * caller in the mod's own namespace.
+     */
+    @GameTest(template = "empty")
+    public static void characterSlotSwitchNeverResetsParty(GameTestHelper helper) {
+        ServerPlayer owner = joinedPlayer(helper, "cs-owner");
+        UUID partyId = PartyManager.getOrCreateParty(owner);
+        PartyTeam team = (PartyTeam) teams().getTeamByID(partyId)
+                .orElseThrow(() -> new GameTestAssertException("the party must exist"));
+        check(questDataOf(owner).isInParty(), "the capability must start in the party");
+
+        CharacterSwitchSimulator.resetParty(owner);
+        check(team.getMembers().contains(owner.getUUID()),
+                "a character-slot switch must not remove the FTB member");
+        check(questDataOf(owner).isInParty(),
+                "a character-slot switch must not clear the DMZ capability");
+
+        storage(helper).removeParty(partyId);
         helper.succeed();
     }
 
