@@ -11,7 +11,16 @@ restating them.
 
 Protects FTB Chunks claims from DragonMine Z's ki terrain destruction and ki
 damage (per-claim flag rules), and backs DragonMine Z's party system with FTB
-Teams so membership is FTB Teams membership everywhere DMZ reads a party.
+Teams so membership is FTB Teams membership everywhere DMZ reads a party
+
+**Scope policy (owner ruling)**
+- **Every FTB Chunks feature lands in this repo** - claim rules (the
+  protected-structure claim denial, this repo's issue #22), map and marker
+  behaviour, team bridges, anything keyed off FTB Chunks' API. Sibling mods
+  express their side as *data* - structure tags, datapacks - and reference
+  this mod; they never implement FTB Chunks behaviour themselves. The tags
+  from dragonminez-expandedworlds#23 are the worked example: membership
+  lives in the tags, enforcement (this repo) reads them..
 
 **Dependencies**
 - Required: Minecraft 1.20.1, Forge 47.x, DragonMine Z 2.2+ (`maven.modrinth:dragonminez`), FTB Chunks 2001.3+ (`curse.maven:ftb-chunks-314906`), FTB Teams 2001.3+ (`curse.maven:ftb-teams-404468`). All three are mandatory in `mods.toml` - the mod cannot run without them - but the jar never embeds them (`compileOnly` only).
