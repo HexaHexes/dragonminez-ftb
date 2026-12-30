@@ -187,8 +187,8 @@ below are what keep cross-line maintenance workable across all lines.
   versions, Java level - keys never), the `settings.gradle` comment, README
   structure. Rule of thumb: a file that differs between lines without a
   loader/version reason is drift - fix it before it costs a conflicted pick.
-- **Loader glue diverges by design - isolate it:** `build.gradle` (moddev vs
-  ForgeGradle), loader API packages (`net.neoforged.*` vs `net.minecraftforge.*`),
+- **Loader glue diverges by design - isolate it:** `build.gradle` (ModDevGradle
+  `neoForge` vs `legacyForge` blocks), loader API packages (`net.neoforged.*` vs `net.minecraftforge.*`),
   version-specific MC API code (components vs NBT, attachments vs capabilities),
   `neoforge.mods.toml` vs `mods.toml`. Keep loader-specific code in
   identifiable classes/packages; a business-logic fix should rarely need to

@@ -43,9 +43,9 @@ side = "BOTH"
 # This mod exists only beside its integration targets, so all three are
 # mandatory: without DragonMine Z there is nothing to protect, and without
 # FTB Chunks and FTB Teams there are no claims or teams to consult. The
-# GameTest run stages all of them plus their own mandatory dependencies
-# (gametestMods in build.gradle), so the headless run loads the same graph
-# the pack does.
+# GameTest run puts all of them plus their own mandatory dependencies
+# on the run classpath (modRuntimeOnly in build.gradle), so the headless
+# run loads the same graph the pack does.
 [[dependencies.${mod_id}]]
 modId = "dragonminez"
 mandatory = true

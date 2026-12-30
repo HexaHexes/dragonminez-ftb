@@ -1,19 +1,23 @@
 pluginManagement {
     repositories {
         gradlePluginPortal()
-        // ForgeGradle is published on the MinecraftForge maven, not the
-        // Gradle plugin portal (issue #114).
+        // ModDevGradle LegacyForge (the ForgeGradle 6 replacement) is
+        // published by NeoForged: the portal carries its plugin marker and
+        // this maven is the resolution fallback - the same pair
+        // dragonminez-overhaul and dragonminez-cultivation carry. The
+        // MinecraftForge maven that used to live here existed only for FG6's
+        // marker (issue #114) and left with the plugin.
         maven {
-            name = 'MinecraftForge'
-            url = 'https://maven.minecraftforge.net/'
+            name = 'NeoForged'
+            url = 'https://maven.neoforged.net/releases'
         }
     }
 }
 
-// Toolchain provisioning: the build's java.toolchain may target a level the
-// runner does not have installed (a forge-1.20.1 line compiles on 17 while
-// setup-java installs 21 everywhere) - foojay downloads it on demand instead
-// of failing (issue #114). Inert when the toolchain is already present.
+// Toolchain provisioning: the compile/test toolchain (Java 21) may not be
+// installed on a runner whose setup-java now provides Java 25 (the daemon
+// JVM from gradle/gradle-daemon-jvm.properties) - foojay downloads it on
+// demand instead of failing (issue #114). Inert when it is already present.
 plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
